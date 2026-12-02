@@ -29,6 +29,19 @@ private struct LessonDetailContent: View {
     private var saved: Bool { store.s.savedLessons.contains(lesson.id) }
     private var day: Int? { MockData.lessonDay(lesson, path: store.s.pathId) }
 
+    /// Share of the video to play before the lesson can be completed: 70%, capped at 10 minutes for long videos.
+    /// No video (unavailable) means nothing to wait for.
+    private var required: Double {
+        guard let v = video, v.durationSeconds > 0 else { return 0 }
+        return min(0.7, 600 / Double(v.durationSeconds))
+    }
+    private var canComplete: Bool { watched >= required }
+    private var remainingText: String {
+        guard let v = video else { return "" }
+        let secs = max(0, Int(((required - watched) * Double(v.durationSeconds)).rounded(.up)))
+        return secs >= 60 ? "\(secs / 60 + (secs % 60 > 0 ? 1 : 0)) min" : "\(secs) s"
+    }
+
     private var linked: [Resource] { lesson.resourceIds.compactMap { MockData.resource($0) } }
     private var templates: [Resource] { linked.filter { $0.type == "Template" || $0.type == "Script" } }
     private var others: [Resource] { linked.filter { $0.type != "Template" && $0.type != "Script" } }
@@ -249,9 +262,14 @@ private struct LessonDetailContent: View {
                 withAnimation(.snappy) { store.completeLesson(lesson.id) }
                 store.showToast("Lesson complete · +25 XP")
             } label: {
-                Label("Mark Lesson Complete", systemImage: "checkmark.circle.fill")
+                if canComplete {
+                    Label("Mark Lesson Complete", systemImage: "checkmark.circle.fill")
+                } else {
+                    Label("Keep watching · \(remainingText) left", systemImage: "play.circle")
+                }
             }
             .buttonStyle(.fr(.primary, size: .lg, full: true))
+            .disabled(!canComplete)
         }
     }
 }

@@ -22,6 +22,8 @@ enum VaultenConfig {
 struct FieldError: Decodable, Hashable {
     let field: String
     let code: String
+    /// Human-readable reason from the backend, in the device language (Accept-Language).
+    let message: String?
 }
 
 struct Problem: Decodable, Error {
@@ -165,6 +167,9 @@ actor VaultenAPI {
         guard let http = response as? HTTPURLResponse else { throw APIError.network }
 
         guard (200..<300).contains(http.statusCode) else {
+            #if DEBUG
+            NSLog("[VaultenAPI] %@ %@ -> %d %@", method, path, http.statusCode, String(data: data.prefix(400), encoding: .utf8) ?? "")
+            #endif
             if let problem = try? decoder.decode(Problem.self, from: data) { throw APIError.problem(problem) }
             throw APIError.problem(Problem(status: http.statusCode, code: "HTTP_\(http.statusCode)", title: nil, detail: nil, requestId: nil, errors: nil, params: nil))
         }

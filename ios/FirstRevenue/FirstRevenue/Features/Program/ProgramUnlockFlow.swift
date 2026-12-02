@@ -115,7 +115,8 @@ private struct ProgramUnlockAnimation: View {
         .blur(radius: clear ? 0 : 10)
         .opacity(clear ? 1 : 0.7)
         .scaleEffect(clear ? 1 : 0.96)
-        .offset(y: 70)
+        // Padding (not offset) so the text below makes room for the list instead of being covered by it.
+        .padding(.top, 70)
     }
 
     private var lock: some View {

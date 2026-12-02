@@ -405,7 +405,7 @@ struct SignupView: View {
                 FRTextField(label: "Email", text: $email, placeholder: "you@example.com", systemImage: "envelope", error: errors["email"], keyboard: .emailAddress, contentType: .emailAddress)
                 VStack(alignment: .leading, spacing: 8) {
                     FRTextField(label: "Password", text: $password, placeholder: "At least 8 characters", systemImage: "lock", secure: true, error: errors["password"], contentType: .newPassword)
-                    let strength = min(4, password.count / 3)
+                    let strength = PasswordStrength.score(password)
                     HStack(spacing: 6) {
                         ForEach(1...4, id: \.self) { i in
                             Capsule().fill(i <= strength ? (strength < 3 ? Theme.warning : Theme.success) : Theme.surface3).frame(height: 4)
@@ -637,5 +637,20 @@ struct ForgotPasswordView: View {
                 withAnimation { self.error = AuthErrorCopy.message(error) }
             }
         }
+    }
+}
+
+/// 0-4 bars: length plus character variety, capped at 1 for common keyboard/number patterns
+/// (those are the ones the backend rejects as leaked).
+enum PasswordStrength {
+    private static let common = ["azerty", "qwerty", "qwertz", "123456", "password", "motdepasse", "111111", "abc123", "iloveyou", "admin", "welcome", "letmein"]
+    static func score(_ p: String) -> Int {
+        guard !p.isEmpty else { return 0 }
+        let lower = p.lowercased()
+        if common.contains(where: { lower.contains($0) }) { return 1 }
+        var s = p.count >= 12 ? 2 : p.count >= 8 ? 1 : 0
+        let kinds = [p.contains { $0.isLowercase }, p.contains { $0.isUppercase }, p.contains { $0.isNumber }, p.contains { !$0.isLetter && !$0.isNumber }].filter { $0 }.count
+        s += kinds >= 3 ? 2 : kinds == 2 ? 1 : 0
+        return min(4, s)
     }
 }

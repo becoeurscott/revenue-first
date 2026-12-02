@@ -258,7 +258,8 @@ final class AppStore {
 
     /// A real Vaulten session was created. The same account resumes its local progress;
     /// a different account starts fresh (the server is the source of truth for identity).
-    func signedIn(_ user: AuthUser, enrollment: Enrollment? = nil) {
+    func signedIn(_ user: AuthUser, enrollment: Enrollment? = nil, method: SignInMethod = .email) {
+        SignInMethod.current = method
         Task { await RevenueCatService.shared.identify(appUserID: user.id) }
         BackendSync.ensureEnglish()
         let name = [user.firstName, user.lastName].compactMap { $0 }.joined(separator: " ")
@@ -332,6 +333,7 @@ final class AppStore {
         Task { try? await Purchases.shared.logOut() }
         RevenueCatService.shared.clearBackendEntitlement()
         Monitoring.track("signed_out")
+        SignInMethod.current = nil
         BiometricLock.shared.reset()
         Monitoring.reset()
         Push.reset()

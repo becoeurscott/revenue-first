@@ -143,6 +143,16 @@ enum AccountLegalDoc: String, Identifiable {
     var id: String { rawValue }
 
     var title: String { self == .privacy ? "Privacy Policy" : "Terms of Use" }
+    /// Full documents. App Review requires working links to the Terms of Use (EULA) and Privacy Policy on the paywall.
+    var links: [(String, URL)] {
+        switch self {
+        case .privacy:
+            [("Read the full Privacy Policy", URL(string: "https://vaulten.space/legal/privacy")!)]
+        case .terms:
+            [("Terms of Use (Apple standard EULA)", URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!),
+             ("Read the full Terms of Use", URL(string: "https://vaulten.space/legal/terms")!)]
+        }
+    }
     var summary: String {
         self == .privacy
             ? "The short version: we collect what we need to run your account and build your plan. We never sell your data or track you across apps."
@@ -151,14 +161,16 @@ enum AccountLegalDoc: String, Identifiable {
     var sections: [(String, String)] {
         switch self {
         case .privacy:
-            [("What we collect", "Your account details (name, email), your onboarding answers (how you want to earn, your niche, time, budget, goal), what you track in the app (missions, notes, numbers, prospects, check-ins), and messages you send to the AI Coach or support. We also collect usage data and crash reports to keep the app working. We never receive your card details; Apple handles payment."),
+            [("Who we are", "Vaulten is operated by Ebenezer Dream Studio LLC, which is responsible for your data and for the Service. Contact: contact@ebenezerdreamstudio.com."),
+             ("What we collect", "Your account details (name, email), your onboarding answers (how you want to earn, your niche, time, budget, goal), what you track in the app (missions, notes, numbers, prospects, check-ins), and messages you send to the AI Coach or support. We also collect usage data and crash reports to keep the app working. We never receive your card details; Apple handles payment."),
              ("How we use it", "To run your account, sync your progress, personalise your plan and AI Coach answers, process your subscription, fix bugs and improve the app. We don't make decisions about you with legal or similar effects."),
              ("AI processing", "To answer the AI Coach and write your plan, we send the relevant details (your question, journey, niche, stage, goal and progress) to our AI provider, Anthropic, which does not use them to train its models. Please don't share passwords, bank details or health information with the coach."),
              ("Who we share it with", "Only service providers that run the app for us: our hosting and backend, Anthropic (AI), Vercel (AI hosting), RevenueCat (subscriptions), Apple (payments), PostHog (product analytics) and Sentry (crash reports). We do not sell or rent your personal data, and we don't use it for third-party advertising."),
              ("Your choices", "You can edit your details in the app, export your data and delete your account from Settings. Deleting your account doesn't cancel an App Store subscription; manage that in your Apple ID settings. Depending on where you live you may have more rights, such as access, correction and objection."),
              ("Children", "Vaulten is for people aged 18 and over.")]
         case .terms:
-            [("No income guarantee", "Plans, lessons, templates, numbers and AI answers are educational. They are not financial, legal, tax or other professional advice. Results depend on you, your market and many things outside our control. Many people earn little or nothing at first."),
+            [("Who we are", "Vaulten is operated by Ebenezer Dream Studio LLC, which is the provider of the Service. Contact: contact@ebenezerdreamstudio.com."),
+             ("No income guarantee", "Plans, lessons, templates, numbers and AI answers are educational. They are not financial, legal, tax or other professional advice. Results depend on you, your market and many things outside our control. Many people earn little or nothing at first."),
              ("AI can be wrong", "AI Coach answers and AI-written plans can be inaccurate or incomplete. Use your own judgment and check important facts before acting on them."),
              ("Your responsibilities", "When you contact businesses or creators, publish content, sell or use affiliate links, you act for yourself. Follow the law and every platform's rules: no spam, no false claims, disclose affiliate links and sponsorships, and handle your own taxes."),
              ("Subscriptions", "Premium and Ultimate are auto-renewing subscriptions bought through the App Store. Payment is charged to your Apple ID at confirmation, and the subscription renews unless you turn off auto-renew at least 24 hours before the period ends. Manage or cancel anytime in Settings > your name > Subscriptions. If a free trial is offered, it turns into a paid subscription unless you cancel before it ends. Refunds are handled by Apple."),
@@ -181,6 +193,16 @@ struct AccountLegalSheet: View {
                     }
                 }
                 Text("Last updated October 14, 2026. This is a summary of the full document.").font(.caption).foregroundStyle(Theme.faint)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    ForEach(doc.links.indices, id: \.self) { i in
+                        let link = doc.links[i]
+                        Link(destination: link.1) {
+                            Label(link.0, systemImage: "arrow.up.right.square")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.brand300)
+                        }
+                    }
+                }
             }
         }
     }

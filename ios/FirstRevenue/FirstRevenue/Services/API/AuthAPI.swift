@@ -43,14 +43,32 @@ private struct SocialBody: Encodable { let idToken: String; let nonce: String?; 
 enum AuthAPI {
     enum DeleteFailure: Error { case wrongPassword, tooMany, other }
 
-    /// DELETE /users/me: irreversible. Needs the current password; all sessions are revoked afterwards.
-    static func deleteAccount(password: String) async throws {
-        struct Body: Encodable { let password: String }
+    /// What proves it's really the account owner: the password, or (accounts without a password) a fresh Apple/Google ID token.
+    enum DeleteProof {
+        case password(String)
+        case apple(idToken: String, nonce: String)
+        case google(idToken: String)
+    }
+
+    /// DELETE /users/me: irreversible. Needs recent authentication; all sessions are revoked afterwards.
+    static func deleteAccount(_ proof: DeleteProof) async throws {
+        struct Body: Encodable {
+            var password: String?
+            var socialProvider: String?
+            var socialIdToken: String?
+            var socialNonce: String?
+        }
+        let body: Body = switch proof {
+        case .password(let p): Body(password: p)
+        case .apple(let token, let nonce): Body(socialProvider: "apple", socialIdToken: token, socialNonce: nonce)
+        case .google(let token): Body(socialProvider: "google", socialIdToken: token)
+        }
         do {
-            let _: Empty? = try await VaultenAPI.shared.send("DELETE", "users/me", body: Body(password: password))
+            let _: Empty? = try await VaultenAPI.shared.send("DELETE", "users/me", body: body)
         } catch let e as APIError {
             switch e.code {
-            case "REAUTHENTICATION_REQUIRED", "INVALID_CREDENTIALS", "INVALID_PASSWORD", "WRONG_PASSWORD": throw DeleteFailure.wrongPassword
+            case "REAUTHENTICATION_REQUIRED", "INVALID_CREDENTIALS", "INVALID_PASSWORD", "WRONG_PASSWORD",
+                 "INVALID_IDENTITY_TOKEN", "INVALID_ID_TOKEN": throw DeleteFailure.wrongPassword
             case "RATE_LIMITED", "TOO_MANY_REQUESTS": throw DeleteFailure.tooMany
             default: throw DeleteFailure.other
             }
@@ -139,14 +157,18 @@ enum AuthErrorCopy {
             case "TOO_MANY_LOGIN_ATTEMPTS": return "Too many attempts. Your account is locked for 15 minutes."
             case "EMAIL_NOT_VERIFIED": return "Verify your email first — we sent you a 6-digit code."
             case "EMAIL_ALREADY_REGISTERED": return "An account already exists with this email. Log in instead."
-            case "PASSWORD_TOO_WEAK": return "Choose a stronger password: at least 8 characters with letters and numbers."
+            case "PASSWORD_TOO_WEAK": return "This password is too easy to guess. Pick a less common one, for example three random words."
             case "INVALID_OR_EXPIRED_CODE": return "That code is wrong or expired. Request a new one."
             case "ACCOUNT_SUSPENDED": return "This account is suspended. Contact support."
             case "MFA_ENROLLMENT_REQUIRED": return "This is a staff account. Use the admin dashboard."
             case "RATE_LIMITED": return "Too many requests. Wait a moment and try again."
             case "VALIDATION_FAILED":
                 if p.errors?.contains(where: { $0.field == "email" }) == true { return "Enter a valid email address." }
-                if p.errors?.contains(where: { $0.field == "password" || $0.field == "newPassword" }) == true { return "Choose a stronger password: at least 8 characters." }
+                if let e = p.errors?.first(where: { $0.field == "password" || $0.field == "newPassword" }) {
+                    // Show the backend's real reason (e.g. a password found in leaked-password lists), not a guess.
+                    if let m = e.message, !m.isEmpty { return m.prefix(1).uppercased() + m.dropFirst() }
+                    return "Choose a different password: at least 8 characters, not a common or leaked one."
+                }
                 return "Check the fields and try again."
             default: return "Something went wrong. Try again."
             }

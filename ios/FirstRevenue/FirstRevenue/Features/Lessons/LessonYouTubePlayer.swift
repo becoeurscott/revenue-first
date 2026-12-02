@@ -84,7 +84,7 @@ struct LessonYouTubePlayer: View {
     }
 }
 
-/// YouTube IFrame API in a web view. Reports the furthest watched share (0...1) about once a second.
+/// YouTube IFrame API in a web view. Reports the share of the video actually played (0...1, seeking ahead does not count) about once a second.
 struct YouTubeIFramePlayer: UIViewRepresentable {
     let videoID: String
     var onProgress: (Double) -> Void
@@ -104,13 +104,16 @@ struct YouTubeIFramePlayer: UIViewRepresentable {
         // Load YouTube's own embed page with a Referer: an iframe inside loadHTMLString gets refused on devices
         // ("Error 153") because YouTube now requires an identifiable embedding site.
         let script = """
-        (function(){ var best = 0, ended = false;
+        (function(){ var played = 0, last = -1, ended = false;
           function post(m){ try { window.webkit.messageHandlers.yt.postMessage(m); } catch(e){} }
           setInterval(function(){
             var v = document.querySelector('video'); if (!v || !(v.duration > 0)) return;
             if (v.paused && v.currentTime === 0) { v.play && v.play().catch(function(){}); }
-            var f = Math.min(1, v.currentTime / v.duration);
-            if (f > best + 0.005) { best = f; post({progress: f}); }
+            // Count only time actually played: a jump forward (seek) adds nothing.
+            var t = v.currentTime;
+            if (!v.paused && last >= 0) { var d = t - last; if (d > 0 && d <= 2.5) { played += d; } }
+            last = t;
+            post({progress: Math.min(1, played / v.duration)});
             if (v.ended && !ended) { ended = true; post({ended: true}); }
           }, 1000);
         })();
@@ -138,7 +141,7 @@ struct YouTubeIFramePlayer: UIViewRepresentable {
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any] else { return }
             if let f = body["progress"] as? Double { parent.onProgress(f) }
-            if body["ended"] as? Bool == true { parent.onProgress(1); parent.onEnded() }
+            if body["ended"] as? Bool == true { parent.onEnded() }
         }
     }
 }

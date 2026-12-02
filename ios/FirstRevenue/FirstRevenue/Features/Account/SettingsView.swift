@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var exporting = false
     @State private var askDelete = false
     @State private var deletePassword = ""
+    @State private var askSocialDelete = false
     @State private var deleting = false
 
     private static let reminderTimes = ["7:00 AM", "8:00 AM", "9:00 AM", "12:00 PM", "6:00 PM", "8:00 PM", "9:00 PM"]
@@ -55,9 +56,20 @@ struct SettingsView: View {
         .alert("Delete your account?", isPresented: $askDelete) {
             SecureField("Password", text: $deletePassword)
             Button("Cancel", role: .cancel) { deletePassword = "" }
-            Button("Delete account", role: .destructive) { Task { await runDelete() } }
+            Button("Delete account", role: .destructive) { Task { await runDelete(.email) } }
+            // Accounts created with Apple or Google have no password: confirm with the provider instead.
+            if AuthProviders.appleEnabled { Button("I use Sign in with Apple") { deletePassword = ""; Task { await runDelete(.apple) } } }
+            if AuthProviders.googleClientID != nil { Button("I use Sign in with Google") { deletePassword = ""; Task { await runDelete(.google) } } }
         } message: {
-            Text("This permanently deletes your Vaulten account, plan and progress. It can't be undone. An App Store subscription isn't cancelled automatically; manage it in your Apple ID settings. Enter your password to confirm.")
+            Text("This permanently deletes your Vaulten account, plan and progress. It can't be undone. \(Self.subscriptionNote) Enter your password to confirm.")
+        }
+        .alert("Delete your account?", isPresented: $askSocialDelete) {
+            Button("Cancel", role: .cancel) {}
+            if let method = SignInMethod.current, method != .email {
+                Button("Continue with \(method.displayName)", role: .destructive) { Task { await runDelete(method) } }
+            }
+        } message: {
+            Text("This permanently deletes your Vaulten account, plan and progress. It can't be undone. \(Self.subscriptionNote) To confirm it's you, sign in with \(SignInMethod.current?.displayName ?? "your account") once more.")
         }
         .sheet(item: $exportFile) { file in
             VStack(spacing: Space.l) {
@@ -128,19 +140,46 @@ struct SettingsView: View {
         catch { store.showToast("Couldn't download your data. Try again later.", .error) }
     }
 
-    private func runDelete() async {
-        let password = deletePassword
-        deletePassword = ""
-        guard !password.isEmpty else { return }
+    private static let subscriptionNote = "An App Store subscription isn't cancelled automatically; manage it in your Apple ID settings."
+
+    /// Email accounts confirm with their password; Apple / Google accounts (no password) with a fresh sign-in.
+    private func startDelete() {
+        if let method = SignInMethod.current, method != .email { askSocialDelete = true } else { askDelete = true }
+    }
+
+    private func runDelete(_ method: SignInMethod) async {
+        let proof: AuthAPI.DeleteProof
+        do {
+            switch method {
+            case .email:
+                let password = deletePassword
+                deletePassword = ""
+                guard !password.isEmpty else { return }
+                proof = .password(password)
+            case .apple:
+                let apple = try await SocialReauth.apple()
+                proof = .apple(idToken: apple.idToken, nonce: apple.nonce)
+            case .google:
+                guard let clientID = AuthProviders.googleClientID else { return }
+                proof = .google(idToken: try await SocialReauth.google(clientID: clientID))
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            store.showToast("\(method.displayName) didn't confirm it's you. Try again.", .error)
+            return
+        }
         deleting = true
         defer { deleting = false }
         do {
-            try await AuthAPI.deleteAccount(password: password)
-            Monitoring.track("account_deleted")
+            try await AuthAPI.deleteAccount(proof)
+            Monitoring.track("account_deleted", ["method": method.rawValue])
             store.logout()
             store.showToast("Your account was deleted")
         }
-        catch AuthAPI.DeleteFailure.wrongPassword { store.showToast("Wrong password", .error) }
+        catch AuthAPI.DeleteFailure.wrongPassword {
+            store.showToast(method == .email ? "Wrong password" : "Couldn't confirm it's you with \(method.displayName). Try again.", .error)
+        }
         catch AuthAPI.DeleteFailure.tooMany { store.showToast("Too many attempts. Try again later.", .error) }
         catch { store.showToast("Couldn't delete your account. Try again or contact support.", .error) }
     }
@@ -154,7 +193,7 @@ struct SettingsView: View {
             FRToggleRow(icon: "lock.shield", title: "Two-factor authentication", detail: twoFactor ? "On · Code sent by email" : "Off", isOn: twoFactorBinding)
             ListRow(icon: "laptopcomputer.and.iphone", title: "Active sessions", detail: "Manage signed-in devices") { sheet = .sessions }
             if store.s.authed {
-                ListRow(icon: "trash", title: "Delete account", detail: deleting ? "Deleting…" : "Permanently remove your account and data") { askDelete = true }
+                ListRow(icon: "trash", title: "Delete account", detail: deleting ? "Deleting…" : "Permanently remove your account and data") { startDelete() }
             }
         }
     }

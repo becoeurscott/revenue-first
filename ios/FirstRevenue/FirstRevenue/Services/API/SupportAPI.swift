@@ -7,7 +7,7 @@ import UIKit
 
 enum Support {
     /// Where users can always write to us. Change it here when the support mailbox exists.
-    static let supportEmail = "support@vaulten.app"
+    static let supportEmail = "contact@ebenezerdreamstudio.com"
 }
 
 struct SupportMessage: Codable, Hashable {

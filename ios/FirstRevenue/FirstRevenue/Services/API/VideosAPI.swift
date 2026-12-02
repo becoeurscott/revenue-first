@@ -58,7 +58,11 @@ enum VideosAPI {
     /// YouTube search through `GET /videos`, or [] when signed out, disabled by the admin, or failing.
     @MainActor
     static func search(_ query: String) async -> [LessonVideo] {
-        guard Keychain.load() != nil else { return [] }
+        guard Keychain.load() != nil else {
+            lastFailure = "Not signed in yet"
+            Monitoring.track("lesson_videos_failed", ["code": "signed_out", "source": "search"])
+            return []
+        }
         do {
             let found = try await VaultenAPI.shared.send("GET", "videos", query: [URLQueryItem(name: "q", value: query)], as: [Dto].self)
             if found.isEmpty { lastFailure = "YouTube search found nothing" }
